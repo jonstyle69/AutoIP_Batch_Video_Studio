@@ -507,6 +507,21 @@ def find_recursive(obj, key_names, prefer_contains=None):
     return None
 
 
+
+def find_mp4_url(obj):
+    """遞迴找任何 .mp4 網址字串（欄位名不拘）。"""
+    if isinstance(obj, str):
+        return obj if ".mp4" in obj.lower() and obj.startswith("http") else None
+    if isinstance(obj, dict):
+        for v in obj.values():
+            r = find_mp4_url(v)
+            if r: return r
+    if isinstance(obj, (list, tuple)):
+        for v in obj:
+            r = find_mp4_url(v)
+            if r: return r
+    return None
+
 class ApiClient:
     def __init__(self, cfg: dict, api_key: str):
         self.cfg = cfg
@@ -777,13 +792,14 @@ class ApiClient:
         data = resp.json()
         status_raw = find_recursive(data, {"status", "state", "task_status"})
         status = str(status_raw or "").lower()
-        video_url = find_recursive(
+        video_url = find_mp4_url(data) or find_recursive(
             data, {"video_url", "download_url", "output_url", "result_url", "url"},
             prefer_contains=".mp4")
-        if status in ("completed", "complete", "succeeded", "success", "done",
-                      "finished", "ready") or (video_url and status not in
-                                               ("pending", "running", "processing",
-                                                "queued", "in_progress")):
+        if status in ("completed", "complete", "succeeded", "succeed", "success",
+                      "done", "finished", "ready", "ok", "2") or \
+                (video_url and status not in
+                 ("pending", "running", "processing", "queued", "in_progress",
+                  "waiting", "generating", "1", "0")):
             if video_url:
                 return {"status": "completed", "video_url": video_url}
             return {"status": "pending", "video_url": None}
@@ -791,7 +807,7 @@ class ApiClient:
                       "rejected"):
             err = find_recursive(data, {"error", "error_message", "message", "reason"})
             return {"status": "failed", "video_url": None, "error": str(err or status)}
-        return {"status": "pending", "video_url": None}
+        return {"status": "pending", "video_url": None, "raw_status": status_raw}
 
     def download(self, url: str, dest: Path) -> None:
         """串流下載到 .part，驗證後改名。失敗拋例外，由呼叫端重試下載（不重送任務）。"""
@@ -900,6 +916,13 @@ class BatchRunner:
         cfg = effective_cfg(self.cfg, item["prompt"])
         key = item_key(item, self.cfg)
         entry = self.state.get(key) or {}
+        if not entry.get("task_id"):
+            # 設定改過導致 key 不同時，仍以檔名找回既有任務，絕不重送
+            for k, v in self.state.all_entries().items():
+                if v.get("image") == image.name and v.get("task_id") \
+                        and v.get("status") in ("submitted", "pending"):
+                    key, entry = k, v
+                    break
 
         # 已完成且有效的影片 → 跳過（不扣點）
         if is_valid_mp4(output):
@@ -964,6 +987,7 @@ class BatchRunner:
         deadline = time.time() + float(self.cfg.get("max_wait_seconds", 3600))
         interval = float(self.cfg.get("poll_interval_seconds", 10))
         backoff = interval
+        last_log = 0.0
         while not video_url:
             if _stop_event.is_set():
                 self.state.upsert(key, status="submitted", task_id=task_id)
@@ -987,6 +1011,9 @@ class BatchRunner:
                 self.state.upsert(key, status="submitted", task_id=task_id,
                                   video_url=video_url)
                 break
+            if time.time() - last_log >= 60:
+                last_log = time.time()
+                log(f"等待生成中：{image.name}（API 狀態：{res.get('raw_status') or 'pending'}）")
             if res["status"] == "failed":
                 self.state.upsert(key, status="failed", task_id=task_id,
                                   error=res.get("error"))
