@@ -1,0 +1,13 @@
+{
+  "model": "auto",
+  "resolution": "2k",
+  "duration": 8,
+  "generate_audio": false,
+  "aspect_ratio": "16:9",
+  "concurrency": 1,
+  "poll_interval_seconds": 10,
+  "max_wait_seconds": 3600,
+  "base_url": "https://autoip.app/api/v1",
+  "off_peak_only": false,
+  "budget_limit": 0
+}

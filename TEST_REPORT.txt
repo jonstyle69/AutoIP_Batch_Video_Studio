@@ -1,0 +1,50 @@
+============================================================
+ AutoIP Batch Video Studio V1.1 測試報告
+ 測試日期：2026-12-31
+============================================================
+
+【測試方式】
+使用本地模擬 API（tests/mock_test.py，http.server）完整模擬
+GET /me（點數）、GET /pricing（報價）、GET /openapi.yaml（端點探索）、
+POST /upload（圖片上傳）、POST /image-to-video（提交任務，回 task_uuid）、
+GET /tasks/{task_id}（輪詢）、影片下載（有效 MP4 位元組）。
+工具以子程序實際執行 batch_video.py 全流程，未連真實 API、未扣任何點數。
+
+【結果：13/13 通過】
+[PASS] 1 張生成 — submits=1，OUTPUT/001.mp4 產生
+[PASS] 單張專屬 Prompt 優先 — 001.txt 內容正確送出
+[PASS] 已完成影片跳過不重送 — 第二次執行 submits 仍為 1
+[PASS] 10 張批次 — outputs=10，submits=10
+[PASS] 40 張批次 — outputs=40，submits=40
+[PASS] 編號不連續 — 001/003/010/999 對應輸出正確
+[PASS] 中文路徑與檔名 — 中文工具資料夾＋中文圖片檔名生成成功
+[PASS] 重複主檔名不覆蓋 — 001__png.mp4 與 001__jpg.mp4 並存
+[PASS] 網路中斷重試查詢/下載 — 查詢與下載各斷線一次，只重試不重送，submits=1
+[PASS] 逾時保留 Task ID 不重送 — state.json 保存 task_id，狀態 submitted
+[PASS] Resume 續查完成且不新增提交 — --resume 完成下載，submits 仍為 1
+[PASS] 點數不足停止新增任務 — 餘額 5 < 單支預估 10，submits=0
+[PASS] 日誌不含 API Key — 全部日誌掃描無金鑰字串
+
+【誠實揭露的限制】
+1. 真實 AutoIP API 未實測：開發環境沒有使用者的 API Key，
+   官方 OpenAPI（https://autoip.app/api/v1/openapi.yaml）無金鑰回應 401。
+   因此工具設計為自適應：首次 SETUP 時以使用者本機金鑰抓取官方
+   OpenAPI，自動探索點數／報價／上傳／圖生影片／任務查詢端點與
+   請求欄位（含 enum 選項），快取於 LOGS/api_profile.json；
+   探索失敗時退回公開慣例（/me、/pricing、/upload、
+   /image-to-video、/tasks/{id}、Bearer 認證、task_uuid 輪詢）。
+   若官方實際欄位與慣例差異較大，首次真實生成可能需要依
+   LOGS 日誌的錯誤訊息微調。
+2. Windows BAT 未在原生 Windows 實機執行（開發環境為 Linux VM）：
+   BAT 已採 CRLF 換行、chcp 65001、%~dp0 相對路徑、py 啟動器優先、
+   python 備援、.venv 虛擬環境；START 在 venv 缺失時自動跑 SETUP。
+   仍建議首次在 Windows 上先雙擊 SETUP.bat 確認流程順暢。
+3. 模擬影片為結構有效的 MP4 位元組（ftyp box），非真實生成內容；
+   驗證的是提交／輪詢／下載／跳過／續傳邏輯，不是畫質。
+4. 同時任務數 >1 的並行路徑已實作（ThreadPoolExecutor＋狀態鎖），
+   本次模擬以預設逐張（concurrency=1）驗證；調高前請先小批測試。
+
+【首次真實使用建議】
+1. 雙擊 SETUP.bat 輸入 API Key，確認認證成功與點數餘額顯示正確。
+2. INPUT 只放 1 張圖片，START.bat 選 [1] 生成，核對實際扣點與成品。
+3. 確認無誤後再放入整批圖片批次生成。
